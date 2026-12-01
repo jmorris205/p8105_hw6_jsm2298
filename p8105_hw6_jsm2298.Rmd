@@ -1,0 +1,181 @@
+---
+title: "P8105 - Homework 6"
+author: "Jonathan Morris"
+date: "2026-11-30"
+output: github_document
+---
+
+```{r}
+library(tidyverse)
+library(p8105.datasets)
+library(mgcv)
+library(modelr)
+library(purrr)
+set.seed(1)
+```
+
+## Problem 2:
+### Load Data
+```{r}
+data("weather_df")
+```
+
+### Run bootstrap:
+```{r}
+## Define bootstrap function:
+boot_sample = function(df) {
+  sample_frac(df, replace = TRUE)
+}
+
+## Run 5,000 bootstraps:
+boot_straps = 
+  tibble(strap_number = 1:5000) |> 
+  mutate(
+    strap_sample = map(strap_number, \(i) boot_sample(df = weather_df))
+  )
+
+## Run linear models on bootstraps:
+regressions = boot_straps |> 
+  mutate(
+    models = map(strap_sample, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    results1 = map(models, broom::glance),
+    r_squared = map(results1, ~ pull(.x, r.squared)),
+    results2 = map(models, broom::tidy)
+    ) |> 
+  select(strap_number, results2, r_squared) |> 
+  unnest()
+
+## Produce estimates of requested quantities:
+estimates = regressions |> 
+  select(-std.error, -statistic, -p.value) |> 
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  ) |> 
+  mutate(
+    ratio = tmin / prcp
+  ) |> 
+  select(strap_number, r_squared, ratio)
+
+## Plot the distribution of estimates:
+estimates |> 
+  ggplot(aes(x = ratio)) +
+  geom_density()
+
+estimates |> 
+  ggplot(aes(x = r_squared)) +
+  geom_density()
+```
+### Create confidence intervals:
+```{r}
+## Bootstrap CI for each term:
+regressions |> 
+  group_by(term) |> 
+  summarize(
+    ci_lower = quantile(estimate, 0.025), 
+    ci_upper = quantile(estimate, 0.975))
+
+## Bootstrap CI for r_squared:
+estimates |>
+  pivot_longer(cols = c("r_squared", "ratio"),
+               names_to = "term",
+               values_to = "estimate") |> 
+  group_by(term) |> 
+  summarize(
+    ci_lower = quantile(estimate, 0.025), 
+    ci_upper = quantile(estimate, 0.975))
+
+```
+
+
+
+
+
+## Problem 3
+
+### Load and clean the data for regression analysis (i.e. use appropriate variable names, convert numeric to factor where appropriate, check for the presence of missing data, etc.).
+```{r}
+## Load data:
+birthweight_df = read_csv("data/birthweight.csv")
+
+## Tidy data:
+birthweight_df = birthweight_df |> 
+  janitor::clean_names() |> 
+  mutate(id = as.character(1:nrow(birthweight_df)),
+         babysex = factor(babysex),
+         frace = factor(frace),
+         malform = factor(malform),
+         mrace = factor(mrace)) |> 
+  relocate(id) 
+
+## Check for NA values:
+any(is.na(birthweight_df))
+```
+
+### Propose a regression model for birthweight. This model may be based on a hypothesized structure for the factors that underly birthweight, on a data-driven model-building process, or a combination of the two. 
+```{r}
+fit1 = lm(bwt ~ gaweeks + wtgain + momage, data = birthweight_df)
+summary(fit1)
+```
+
+
+### Describe your modeling process and show a plot of model residuals against fitted values – use add_predictions and add_residuals in making this plot.
+```{r}
+birthweight_fit_df = birthweight_df |> 
+  add_predictions(fit1, var = "pred", type = NULL) |> 
+  add_residuals(fit1, var = "resid")
+
+ggplot(birthweight_fit_df, aes (x = pred, y = resid)) +
+  geom_point(alpha = 0.25) +
+  labs(x = "Fitted Values", y = "Residuals")
+```
+
+
+### Compare your model to two others:
+
+#### One using length at birth and gestational age as predictors (main effects only)
+#### One using head circumference, length, sex, and all interactions (including the three-way interaction) between these
+##### Make this comparison in terms of the cross-validated prediction error; use crossv_mc and functions in purrr as appropriate.
+
+```{r}
+## Fit the models:
+fit2 = lm(bwt ~ blength + gaweeks, data = birthweight_df)
+summary(fit2)
+
+fit3 = lm(bwt ~ bhead*blength*babysex, data = birthweight_df)
+summary(fit3)
+
+## Run cross validation:
+cv_df =
+  crossv_mc(birthweight_df, 100) |> 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble))
+
+cv_df = 
+  cv_df |> 
+  mutate(
+    fit1  = map(train, \(df) lm(bwt ~ gaweeks + wtgain + momage, data = df)),
+    fit2  = map(train, \(df) lm(bwt ~ blength + gaweeks, data = df)),
+    fit3  = map(train, \(df) lm(bwt ~ bhead*blength*babysex, data = df))
+    ) |> 
+  mutate(
+    rmse_fit1 = map2_dbl(fit1, test, \(mod, df) rmse(model = mod, data = df)),
+    rmse_fit2    = map2_dbl(fit2, test, \(mod, df) rmse(model = mod, data = df)),
+    rmse_fit3 = map2_dbl(fit3, test, \(mod, df) rmse(model = mod, data = df)))
+
+cv_df |> 
+  select(starts_with("rmse")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model", 
+    values_to = "rmse",
+    names_prefix = "rmse_") |> 
+  mutate(model = fct_inorder(model)) |> 
+  ggplot(aes(x = model, y = rmse)) + geom_violin()
+
+```
+
+
+##### Note that although we expect your model to be reasonable, model building itself is not a main idea of the course and we don’t necessarily expect your model to be “optimal”.
+
