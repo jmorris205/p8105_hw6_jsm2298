@@ -15,10 +15,16 @@ set.seed(1)
 ```
 
 ## Problem 2:
-### Load Data
+### For this problem, we’ll use the Central Park weather data we’ve seen elsewhere. The code chunk below will import these data from the p8105.datasets package.
 ```{r}
 data("weather_df")
 ```
+
+
+
+### The boostrap is helpful when you’d like to perform inference for a parameter / value / summary that doesn’t have an easy-to-write-down distribution in the usual repeated sampling framework. We’ll focus on a simple linear regression with tmax as the response with tmin and prcp as the predictors, and are interested in the distribution of two quantities estimated from these data:
+
+### Use 5000 bootstrap samples and, for each bootstrap sample, produce estimates of these two quantities. Plot the distribution of your estimates, and describe these in words. Using the 5000 bootstrap estimates, identify the 2.5% and 97.5% quantiles to provide a 95% confidence interval
 
 ### Run bootstrap:
 ```{r}
@@ -66,6 +72,8 @@ estimates |>
   ggplot(aes(x = r_squared)) +
   geom_density()
 ```
+The distribution of our estimates for r-squared seems to be relatively normally distributed, and centered around 0.943, which suggests that overall, our model predicts the maximum temp very well. The ratio of the betas seems to be centered around -175, with a very heavy left tail skew. The low negative values suggest that a one unit change in tmin has a higher stronger effect on tmax than precipitation. 
+
 ### Create confidence intervals:
 ```{r}
 ## Bootstrap CI for each term:
@@ -86,8 +94,6 @@ estimates |>
     ci_upper = quantile(estimate, 0.975))
 
 ```
-
-
 
 
 
@@ -112,14 +118,16 @@ birthweight_df = birthweight_df |>
 any(is.na(birthweight_df))
 ```
 
-### Propose a regression model for birthweight. This model may be based on a hypothesized structure for the factors that underly birthweight, on a data-driven model-building process, or a combination of the two. 
+### Propose a regression model for birthweight. This model may be based on a hypothesized structure for the factors that underly birthweight, on a data-driven model-building process, or a combination of the two.
 ```{r}
-fit1 = lm(bwt ~ gaweeks + wtgain + momage, data = birthweight_df)
+fit1 = lm(bwt ~ smoken + wtgain + momage  + mrace + mheight, data = birthweight_df)
 summary(fit1)
+
 ```
 
 
 ### Describe your modeling process and show a plot of model residuals against fitted values – use add_predictions and add_residuals in making this plot.
+I fit the model based on my hypotheses of factors that would be useful in predicting birthweight. I restricted the regression to factors that were measured before birth, because they seem to be more relevant to the question of predicting birthweight when we can't measure it. I used variables specific to the mother during pregnancy to test whether factors like smoking, weight gain during pregnancy, etc., could predict birthweight well. I recognize that this is not a great model, but it provides some interesting predictions.
 ```{r}
 birthweight_fit_df = birthweight_df |> 
   add_predictions(fit1, var = "pred", type = NULL) |> 
@@ -129,7 +137,7 @@ ggplot(birthweight_fit_df, aes (x = pred, y = resid)) +
   geom_point(alpha = 0.25) +
   labs(x = "Fitted Values", y = "Residuals")
 ```
-
+The residual vs fitted values show some issues. The points are all clustered around the center, with a seemingly nonrandom pattern, suggesting that our model may be missing some non-linear structure.
 
 ### Compare your model to two others:
 
@@ -140,10 +148,8 @@ ggplot(birthweight_fit_df, aes (x = pred, y = resid)) +
 ```{r}
 ## Fit the models:
 fit2 = lm(bwt ~ blength + gaweeks, data = birthweight_df)
-summary(fit2)
 
 fit3 = lm(bwt ~ bhead*blength*babysex, data = birthweight_df)
-summary(fit3)
 
 ## Run cross validation:
 cv_df =
@@ -176,6 +182,4 @@ cv_df |>
 
 ```
 
-
-##### Note that although we expect your model to be reasonable, model building itself is not a main idea of the course and we don’t necessarily expect your model to be “optimal”.
-
+The plot suggests that my model (fit1) has a very high rmse compared to fit2 and fit3. Fit3 performs the best, with much lower rmse. 
